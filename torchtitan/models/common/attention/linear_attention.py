@@ -62,12 +62,13 @@ register_dataclass(LinearAttentionMetadata)
 def chunk_kernel_options(q: torch.Tensor) -> KernelOptions:
     """Attention Gym chunk-kernel options: warpdrive where it runs, fused elsewhere.
 
-    The warpdrive chunk kernels take packed (batch 1) fp16/bf16 inputs on SM100/SM103,
-    where they are 2.3-3.9x faster than the fused ones (Qwen3.5-27B GDN fwd+bwd on GB300).
+    The warpdrive chunk kernels take packed (batch 1) fp16/bf16 inputs. Where they run,
+    they are 2.3-3.9x faster than the fused ones (Qwen3.5-27B GDN fwd+bwd on GB300).
     Fused stays in deterministic mode (warpdrive's backward is not checked for
     determinism) and in batch-invariant mode (paged KDA replay requires fused).
-    Pass these options to every chunk call: Attention Gym's default backend,
-    ``"auto"``, also picks warpdrive on SM100.
+    On SM100-family GPUs (SM100, SM103, SM107) the choice goes to Attention Gym's
+    ``"auto"`` backend, which picks warpdrive there except on SM107 with CuTeDSL older
+    than 4.8, where it keeps fused. Pass these options to every chunk call.
     """
     use_warpdrive = (
         q.is_cuda
@@ -75,6 +76,6 @@ def chunk_kernel_options(q: torch.Tensor) -> KernelOptions:
         and not is_in_batch_invariant_mode()
         and q.shape[0] == 1
         and q.dtype in (torch.float16, torch.bfloat16)
-        and torch.cuda.get_device_capability(q.device) in ((10, 0), (10, 3))
+        and torch.cuda.get_device_capability(q.device) in ((10, 0), (10, 3), (10, 7))
     )
-    return KernelOptions(backend="warpdrive" if use_warpdrive else "fused")
+    return KernelOptions(backend="auto" if use_warpdrive else "fused")
